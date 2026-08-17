@@ -320,7 +320,7 @@ FILTER_DLL filter = [] {
   value.func_proc = nullptr;
   value.func_WndProc = func_WndProc;
   value.information =
-      const_cast<char*>("AviMoji Decorator 1.0.2 - partial text styling helper");
+      const_cast<char*>("AviMoji Decorator 1.1.0 - partial text styling helper");
   return value;
 }();
 
