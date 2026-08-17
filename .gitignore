@@ -1,0 +1,17 @@
+/build*/
+
+# Research repositories are not part of the distributable source tree.
+/vendor/*
+!/vendor/aviutl_plugin_sdk/
+!/vendor/aviutl_plugin_sdk/**
+/vendor/aviutl_plugin_sdk/color/
+/vendor/aviutl_plugin_sdk/input/
+/vendor/aviutl_plugin_sdk/language/
+/vendor/aviutl_plugin_sdk/output/
+/vendor/aviutl_plugin_sdk/filter/example/
+
+# Local editor/agent state.
+/.agents/
+/.codex/
+*.user
+*.suo

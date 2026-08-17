@@ -1,0 +1,16 @@
+--track0:Scale,10,400,100,1
+--track1:OffsetX,-2000,2000,0,1
+--track2:OffsetY,-2000,2000,0,1
+--track3:Amount,0,100,100,1
+--check0:Repeat,1
+--file:
+
+if file and file ~= "" and obj.track3 > 0 then
+  local path = obj.getinfo("script_path")
+  if not _G.AviMojiTextureModule_v1 then
+    _G.AviMojiTextureModule_v1 = assert(loadfile(path .. "AviMojiTexture.lua"))()
+  end
+  local texture = _G.AviMojiTextureModule_v1
+  texture.apply(file, obj.track0 / 100, obj.track1, obj.track2,
+                obj.track3 / 100, obj.check0)
+end
