@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <commctrl.h>
 #include <richedit.h>
 #include <algorithm>
 #include <string>
@@ -9,8 +10,6 @@
 #include "font_dialog.h"
 
 namespace {
-constexpr UINT_PTR kFocusTimer = 1;
-constexpr UINT kFocusPollMilliseconds = 250;
 constexpr UINT kEditorMessageTimeoutMilliseconds = 10;
 constexpr int kColorButton = 1001;
 constexpr int kFontButton = 1002;
@@ -21,6 +20,8 @@ HWND g_size_edit = nullptr;
 DWORD g_selection_start = 0;
 DWORD g_selection_end = 0;
 COLORREF g_last_color = RGB(255, 0, 0);
+HWINEVENTHOOK g_editor_event_hook = nullptr;
+HWINEVENTHOOK g_capture_event_hook = nullptr;
 
 struct FontComboSearch { std::wstring face; };
 BOOL CALLBACK find_font_combo(HWND child, LPARAM value) {
@@ -43,24 +44,76 @@ bool is_text_editor(HWND hwnd) {
   return edit && ((GetWindowLongPtr(hwnd, GWL_STYLE) & ES_MULTILINE) != 0);
 }
 
-void remember_editor() {
-  GUITHREADINFO info{sizeof(info)};
-  if (!GetGUIThreadInfo(0, &info) || !is_text_editor(info.hwndFocus)) return;
+void remember_editor(HWND candidate = nullptr) {
+  if (!candidate) {
+    GUITHREADINFO info{sizeof(info)};
+    if (!GetGUIThreadInfo(0, &info)) return;
+    candidate = info.hwndFocus;
+  }
+  if (!is_text_editor(candidate)) return;
   DWORD pid = 0;
-  GetWindowThreadProcessId(info.hwndFocus, &pid);
+  GetWindowThreadProcessId(candidate, &pid);
   if (pid != GetCurrentProcessId()) return;
   DWORD start = 0, end = 0;
   DWORD_PTR ignored = 0;
-  if (!SendMessageTimeoutW(info.hwndFocus, EM_GETSEL,
+  if (!SendMessageTimeoutW(candidate, EM_GETSEL,
                            reinterpret_cast<WPARAM>(&start),
                            reinterpret_cast<LPARAM>(&end),
                            SMTO_ABORTIFHUNG | SMTO_BLOCK,
                            kEditorMessageTimeoutMilliseconds, &ignored)) {
     return;
   }
-  g_editor = info.hwndFocus;
+  g_editor = candidate;
   g_selection_start = start;
   g_selection_end = end;
+}
+
+void CALLBACK editor_event(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG object_id,
+                           LONG, DWORD, DWORD) {
+  if (!hwnd) return;
+  if (event == EVENT_SYSTEM_CAPTUREEND || event == EVENT_OBJECT_FOCUS ||
+      event == EVENT_OBJECT_TEXTSELECTIONCHANGED) {
+    // Native Edit/RichEdit controls report their selection as a client object.
+    // Some older controls report OBJID_WINDOW on capture end, so accept both.
+    if (object_id == OBJID_CLIENT || object_id == OBJID_WINDOW ||
+        event == EVENT_SYSTEM_CAPTUREEND) {
+      remember_editor(hwnd);
+    }
+  }
+}
+
+void start_editor_events() {
+  const DWORD pid = GetCurrentProcessId();
+  g_editor_event_hook = SetWinEventHook(
+      EVENT_OBJECT_FOCUS, EVENT_OBJECT_TEXTSELECTIONCHANGED, nullptr,
+      editor_event, pid, 0, WINEVENT_OUTOFCONTEXT);
+  g_capture_event_hook = SetWinEventHook(
+      EVENT_SYSTEM_CAPTUREEND, EVENT_SYSTEM_CAPTUREEND, nullptr,
+      editor_event, pid, 0, WINEVENT_OUTOFCONTEXT);
+}
+
+void stop_editor_events() {
+  if (g_editor_event_hook) UnhookWinEvent(g_editor_event_hook);
+  if (g_capture_event_hook) UnhookWinEvent(g_capture_event_hook);
+  g_editor_event_hook = g_capture_event_hook = nullptr;
+}
+
+LRESULT CALLBACK capture_selection_before_focus(HWND hwnd, UINT message,
+                                                WPARAM wparam, LPARAM lparam,
+                                                UINT_PTR subclass_id,
+                                                DWORD_PTR) {
+  // WM_LBUTTONDOWN arrives before the standard button/edit control changes
+  // keyboard focus, so the ExEdit text selection can be captured on demand.
+  // This avoids a background timer entirely while AviUtl is playing.
+  if (message == WM_LBUTTONDOWN) remember_editor();
+  if (message == WM_NCDESTROY) {
+    RemoveWindowSubclass(hwnd, capture_selection_before_focus, subclass_id);
+  }
+  return DefSubclassProc(hwnd, message, wparam, lparam);
+}
+
+void capture_selection_on_click(HWND control, UINT_PTR id) {
+  SetWindowSubclass(control, capture_selection_before_focus, id, 0);
 }
 
 bool restore_selection() {
@@ -214,6 +267,7 @@ void make_button(HWND parent, int id, const wchar_t* text, int x, int y, int wid
                 x, y, width, 28, parent,
                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), nullptr, nullptr);
   apply_gui_font(button);
+  capture_selection_on_click(button, static_cast<UINT_PTR>(id));
 }
 }
 
@@ -228,18 +282,16 @@ BOOL func_WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM, void*, FILTER*
       g_size_edit=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"64",
           WS_CHILD|WS_VISIBLE|ES_NUMBER|ES_CENTER|ES_AUTOHSCROLL,
           58,47,50,24,hwnd,nullptr,nullptr,nullptr);
+      capture_selection_on_click(g_size_edit, kSizeButton + 1);
       make_button(hwnd,kSizeButton,L"\u9069\u7528",114,45,62);
       HWND help=CreateWindowW(L"STATIC",L"\u30c6\u30ad\u30b9\u30c8\u6b04\u3067\u6587\u5b57\u3092\u9078\u629e\u3057\u3066\u304b\u3089\u64cd\u4f5c\u3057\u307e\u3059",
           WS_CHILD|WS_VISIBLE,10,82,305,20,hwnd,nullptr,nullptr,nullptr);
       apply_gui_font(size_label); apply_gui_font(g_size_edit); apply_gui_font(help);
-      // Selection polling must never be allowed to stall AviUtl's UI/playback
-      // thread when ExEdit is busy rendering.
-      SetTimer(hwnd,kFocusTimer,kFocusPollMilliseconds,nullptr);
+      start_editor_events();
       return TRUE;
     }
-    case WM_FILTER_EXIT: KillTimer(hwnd,kFocusTimer); return TRUE;
-    case WM_TIMER:
-      if (wparam==kFocusTimer) remember_editor();
+    case WM_FILTER_EXIT:
+      stop_editor_events();
       return TRUE;
     case WM_COMMAND:
       switch (LOWORD(wparam)) {
@@ -255,8 +307,9 @@ BOOL func_WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM, void*, FILTER*
 
 FILTER_DLL filter = [] {
   FILTER_DLL value{};
-  value.flag = FILTER_FLAG_ALWAYS_ACTIVE | FILTER_FLAG_WINDOW_SIZE |
-               FILTER_FLAG_EX_INFORMATION;
+  // Do not mark this UI helper as ALWAYS_ACTIVE.  AviUtl must never include it
+  // in the video processing chain merely because the .auf was loaded.
+  value.flag = FILTER_FLAG_WINDOW_SIZE | FILTER_FLAG_EX_INFORMATION;
   value.x = 330 | FILTER_WINDOW_SIZE_CLIENT;
   value.y = 112 | FILTER_WINDOW_SIZE_CLIENT;
   value.name = const_cast<char*>("AviMoji Decorator");
@@ -267,7 +320,7 @@ FILTER_DLL filter = [] {
   value.func_proc = nullptr;
   value.func_WndProc = func_WndProc;
   value.information =
-      const_cast<char*>("AviMoji Decorator 1.0.1 - partial text styling helper");
+      const_cast<char*>("AviMoji Decorator 1.0.2 - partial text styling helper");
   return value;
 }();
 
