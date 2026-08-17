@@ -10,6 +10,8 @@
 
 namespace {
 constexpr UINT_PTR kFocusTimer = 1;
+constexpr UINT kFocusPollMilliseconds = 250;
+constexpr UINT kEditorMessageTimeoutMilliseconds = 10;
 constexpr int kColorButton = 1001;
 constexpr int kFontButton = 1002;
 constexpr int kResetButton = 1003;
@@ -48,8 +50,14 @@ void remember_editor() {
   GetWindowThreadProcessId(info.hwndFocus, &pid);
   if (pid != GetCurrentProcessId()) return;
   DWORD start = 0, end = 0;
-  SendMessage(info.hwndFocus, EM_GETSEL, reinterpret_cast<WPARAM>(&start),
-              reinterpret_cast<LPARAM>(&end));
+  DWORD_PTR ignored = 0;
+  if (!SendMessageTimeoutW(info.hwndFocus, EM_GETSEL,
+                           reinterpret_cast<WPARAM>(&start),
+                           reinterpret_cast<LPARAM>(&end),
+                           SMTO_ABORTIFHUNG | SMTO_BLOCK,
+                           kEditorMessageTimeoutMilliseconds, &ignored)) {
+    return;
+  }
   g_editor = info.hwndFocus;
   g_selection_start = start;
   g_selection_end = end;
@@ -209,8 +217,6 @@ void make_button(HWND parent, int id, const wchar_t* text, int x, int y, int wid
 }
 }
 
-BOOL func_proc(FILTER*, FILTER_PROC_INFO*) { return TRUE; }
-
 BOOL func_WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM, void*, FILTER*) {
   switch (message) {
     case WM_FILTER_INIT: {
@@ -226,7 +232,9 @@ BOOL func_WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM, void*, FILTER*
       HWND help=CreateWindowW(L"STATIC",L"\u30c6\u30ad\u30b9\u30c8\u6b04\u3067\u6587\u5b57\u3092\u9078\u629e\u3057\u3066\u304b\u3089\u64cd\u4f5c\u3057\u307e\u3059",
           WS_CHILD|WS_VISIBLE,10,82,305,20,hwnd,nullptr,nullptr,nullptr);
       apply_gui_font(size_label); apply_gui_font(g_size_edit); apply_gui_font(help);
-      SetTimer(hwnd,kFocusTimer,100,nullptr);
+      // Selection polling must never be allowed to stall AviUtl's UI/playback
+      // thread when ExEdit is busy rendering.
+      SetTimer(hwnd,kFocusTimer,kFocusPollMilliseconds,nullptr);
       return TRUE;
     }
     case WM_FILTER_EXIT: KillTimer(hwnd,kFocusTimer); return TRUE;
@@ -252,10 +260,14 @@ FILTER_DLL filter = [] {
   value.x = 330 | FILTER_WINDOW_SIZE_CLIENT;
   value.y = 112 | FILTER_WINDOW_SIZE_CLIENT;
   value.name = const_cast<char*>("AviMoji Decorator");
-  value.func_proc = func_proc;
+  // AviMoji Decorator is an editor UI helper, not an image filter.  Leaving a
+  // no-op func_proc registered while ALWAYS_ACTIVE is set makes AviUtl put the
+  // plugin in the processing path for every playback frame.  A null callback
+  // keeps the window permanently available without touching video playback.
+  value.func_proc = nullptr;
   value.func_WndProc = func_WndProc;
   value.information =
-      const_cast<char*>("AviMoji Decorator 1.0 - partial text styling helper");
+      const_cast<char*>("AviMoji Decorator 1.0.1 - partial text styling helper");
   return value;
 }();
 
