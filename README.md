@@ -89,3 +89,7 @@ ctest --test-dir build32 --output-on-failure
 - `<#>` や `<s>` は拡張編集の仕様上、各装飾をテキストオブジェクト既定値へ戻します。
 - 画像テクスチャ効果は拡張編集0.92のLuaJITピクセルバッファを使用します。
 - AviUtl2 は対象外です。
+
+## 関連ツール
+
+[作者のAviUtlツール一覧](https://sonikiwa.netlify.app/tools.html)から、文字モーション・文字起こし・画像出力などの自作ツールを探せます。
