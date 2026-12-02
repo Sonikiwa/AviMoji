@@ -1,6 +1,6 @@
 # AviMoji
 
-[![最新版をダウンロード](https://img.shields.io/badge/Download-AviMoji.zip-2ea44f?style=for-the-badge&logo=github)](https://github.com/GGAkyo/AviMoji/releases/latest/download/AviMoji.zip)
+[![最新版をダウンロード](https://img.shields.io/badge/Download-AviMoji.zip-2ea44f?style=for-the-badge&logo=github)](https://github.com/Sonikiwa/AviMoji/releases/latest/download/AviMoji.zip)
 
 ソースコードではなく完成版を使いたい場合は、上のボタンから`AviMoji.zip`を
 ダウンロードしてください。
@@ -22,7 +22,7 @@ AviMojiは、AviUtl 1.10＋拡張編集向けの文字デザインツールシ�
 
 ## インストール
 
-1. [最新版のAviMoji.zip](https://github.com/GGAkyo/AviMoji/releases/latest/download/AviMoji.zip)をダウンロードして展開します。
+1. [最新版のAviMoji.zip](https://github.com/Sonikiwa/AviMoji/releases/latest/download/AviMoji.zip)をダウンロードして展開します。
 2. `AviMoji.auf`をAviUtlの`plugins`フォルダへコピーします。
 3. ZIP内の`script`フォルダを、`exedit.auf`があるフォルダへコピーします。
 4. AviUtlを起動し、`設定` → `AviMoji Decorator の設定`を開きます。
